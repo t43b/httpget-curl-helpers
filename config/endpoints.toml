@@ -1,0 +1,17 @@
+# Endpoint presets for bin/httpget.
+# Run: bin/httpget --list
+
+[presets.status]
+url = "https://httpbin.org/status/204"
+method = "GET"
+timeout = 10
+
+[presets.headers]
+url = "https://httpbin.org/headers"
+method = "GET"
+timeout = 15
+
+[presets.post]
+url = "https://httpbin.org/post"
+method = "POST"
+timeout = 15
