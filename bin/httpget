@@ -1,0 +1,135 @@
+#!/usr/bin/env bash
+# httpget: curl wrapper that reports status codes and timing.
+
+set -uo pipefail
+
+SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+# shellcheck source=../lib/common.sh
+. "$SCRIPT_DIR/../lib/common.sh"
+
+usage() {
+  cat <<'EOF'
+usage: httpget [options]
+
+  -c, --config FILE     TOML config file (default: config/endpoints.toml)
+  -p, --preset NAME     preset from config
+  -u, --url URL         inline URL
+  -X, --method METHOD   HTTP method (default: GET)
+  -t, --timeout SEC     curl max time (default: 10)
+  -r, --retries N       curl retry count (default: 2)
+  -n, --dry-run         print curl command without running it
+  -l, --list            list presets in config
+  -h, --help            show this help
+
+Examples:
+  httpget --preset status
+  httpget --url https://httpbin.org/headers --dry-run
+EOF
+}
+
+config="$SCRIPT_DIR/../config/endpoints.toml"
+preset=""
+url=""
+method="GET"
+timeout="10"
+retries="2"
+dry_run=0
+
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    -c|--config)
+      [ "$#" -ge 2 ] || die "missing value for $1"
+      config="$2"
+      shift 2
+      ;;
+    -p|--preset)
+      [ "$#" -ge 2 ] || die "missing value for $1"
+      preset="$2"
+      shift 2
+      ;;
+    -u|--url)
+      [ "$#" -ge 2 ] || die "missing value for $1"
+      url="$2"
+      shift 2
+      ;;
+    -X|--method)
+      [ "$#" -ge 2 ] || die "missing value for $1"
+      method="$2"
+      shift 2
+      ;;
+    -t|--timeout)
+      [ "$#" -ge 2 ] || die "missing value for $1"
+      timeout="$2"
+      shift 2
+      ;;
+    -r|--retries)
+      [ "$#" -ge 2 ] || die "missing value for $1"
+      retries="$2"
+      shift 2
+      ;;
+    -n|--dry-run)
+      dry_run=1
+      shift
+      ;;
+    -l|--list)
+      list_presets "$config"
+      exit 0
+      ;;
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    *)
+      die "unknown option: $1"
+      ;;
+  esac
+done
+
+is_uint "$timeout" || die "timeout must be a non-negative integer"
+is_uint "$retries" || die "retries must be a non-negative integer"
+
+if [ -n "$preset" ]; then
+  preset_url=$(config_get "$config" "$preset" url)
+  [ -n "$preset_url" ] || die "unknown preset: $preset"
+  preset_method=$(config_get "$config" "$preset" method)
+  preset_timeout=$(config_get "$config" "$preset" timeout)
+  if [ -z "$url" ]; then
+    url="$preset_url"
+  fi
+  if [ "$method" = "GET" ] && [ -n "$preset_method" ]; then
+    method="$preset_method"
+  fi
+  if [ "$timeout" = "10" ] && [ -n "$preset_timeout" ]; then
+    timeout="$preset_timeout"
+  fi
+fi
+
+[ -n "$url" ] || die "provide --preset or --url"
+is_uint "$timeout" || die "timeout must be a non-negative integer"
+is_uint "$retries" || die "retries must be a non-negative integer"
+
+args=(
+  --silent
+  --show-error
+  --location
+  --max-time "$timeout"
+  --retry "$retries"
+  --output /dev/null
+  --write-out 'preset='"${preset:-inline}"' status=%{http_code} time=%{time_total}s url=%{url_effective}\n'
+)
+if [ "$method" != "GET" ]; then
+  args+=(--request "$method")
+fi
+args+=("$url")
+
+if [ "$dry_run" -eq 1 ]; then
+  printf 'curl'
+  for arg in "${args[@]}"; do
+    printf ' %q' "$arg"
+  done
+  printf '\n'
+  exit 0
+fi
+
+command -v curl >/dev/null 2>&1 || die "curl not found"
+curl "${args[@]}"
