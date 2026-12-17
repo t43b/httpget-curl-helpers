@@ -47,6 +47,11 @@ if "$ROOT/bin/httpget" --timeout nope --url https://httpbin.org/status/204 >/dev
 fi
 ok "bad timeout rejected"
 
+if "$ROOT/bin/httpget" --preset missing --config "$CONFIG" >/dev/null 2>&1; then
+  fail "unknown preset accepted"
+fi
+ok "unknown preset rejected"
+
 python3 - "$CONFIG" <<'PY'
 import sys
 import tomllib
